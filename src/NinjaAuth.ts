@@ -415,7 +415,10 @@ export class NinjaAuth {
             typeof CustomEvent === "undefined" ||
             typeof window.dispatchEvent !== "function"
         ) return;
-        window.dispatchEvent(new CustomEvent("ninja-auth:sessionchange", { detail: session }));
+        if (typeof window !== "undefined" && typeof CustomEvent !== "undefined" && typeof window.dispatchEvent === "function") {
+            window.dispatchEvent(new CustomEvent("ninja-auth:sessionchange", { detail: session }));
+        }
+        this.sessionLifecycle?.notifySessionChange(session);
     }
 
     private applyAnonymousSession(notifyOtherContexts: boolean): void {
