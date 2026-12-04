@@ -34,8 +34,8 @@ The constructor enforces a singleton within one JavaScript runtime. `init()` is 
 | Configuration | Required client ID and redirect URI; platform defaults to Web; environment defaults to production | Unit tests cover validation; verify exact consumer configuration separately |
 | Chrome Extension login | Authorization Code + PKCE, transaction storage, callback-state validation and exchange | Chrome/Worker E2E must be tied to exact commits |
 | Web login | Desktop popup or mobile same-tab navigation, server-side state registration, callback outcome/state validation and application session lookup | Mocked SDK coverage does not prove live popup, mobile navigation, cookie or CORS behavior |
-| Session lookup | `getSession()` observes current session and does not initiate login | Explicit `401 INVALID_SESSION` is unauthenticated; operational failures remain errors |
-| Logout | Uses platform-appropriate endpoint and requires explicit `loggedOut === true` confirmation | Verify revocation, cookie clearing and login-again in browser |
+| Session lookup | `getSession()` observes current session and does not initiate login; Web activity/visibility events trigger silent checks within five minutes of expiry | Explicit `401 INVALID_SESSION` is unauthenticated; operational failures remain errors; no timer or polling |
+| Logout | Uses platform-appropriate endpoint and requires explicit `loggedOut === true` confirmation; Web logout is broadcast to other tabs | Verify revocation, cookie clearing and login-again in browser |
 | Web bridge | `completeWebAuthCallback()` forwards only state and outcome | Verify exact origin and opener behavior in browser |
 | Types | `NinjaAuthConfig`, `NinjaUser`, `NinjaSession` exported by package entry point | Add/retain type-level export tests |
 
