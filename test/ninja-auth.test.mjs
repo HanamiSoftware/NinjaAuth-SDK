@@ -23,6 +23,8 @@ const AUTHENTICATED_SESSION = {
 let originalFetch;
 let originalChrome;
 let originalWindow;
+let originalDocument;
+let originalBroadcastChannel;
 let chromeMock;
 let moduleSequence = 0;
 
@@ -104,6 +106,8 @@ test.beforeEach(() => {
     originalFetch = globalThis.fetch;
     originalChrome = globalThis.chrome;
     originalWindow = globalThis.window;
+    originalDocument = globalThis.document;
+    originalBroadcastChannel = globalThis.BroadcastChannel;
     chromeMock = createChromeMock();
     globalThis.chrome = chromeMock;
 });
@@ -121,6 +125,18 @@ test.afterEach(() => {
         delete globalThis.window;
     } else {
         globalThis.window = originalWindow;
+    }
+
+    if (originalDocument === undefined) {
+        delete globalThis.document;
+    } else {
+        globalThis.document = originalDocument;
+    }
+
+    if (originalBroadcastChannel === undefined) {
+        delete globalThis.BroadcastChannel;
+    } else {
+        globalThis.BroadcastChannel = originalBroadcastChannel;
     }
 });
 
@@ -356,6 +372,65 @@ test("getSession accepts a valid anonymous 200 response", async () => {
         user: null,
         session: null
     });
+});
+
+test("Web silent refresh runs on user activity near expiresAt without a timer", async () => {
+    const listeners = new Map();
+    globalThis.document = {
+        visibilityState: "visible",
+        addEventListener(type, listener) {
+            const registered = listeners.get(type) || [];
+            registered.push(listener);
+            listeners.set(type, registered);
+        },
+        emit(type) {
+            for (const listener of listeners.get(type) || []) {
+                listener({ type });
+            }
+        }
+    };
+    globalThis.window = { dispatchEvent() { return true; } };
+    globalThis.BroadcastChannel = undefined;
+
+    const { auth } = await initialize({ platform: "web" });
+    let calls = 0;
+
+    globalThis.fetch = async () => {
+        calls += 1;
+        const expiresAt = new Date(
+            Date.now() + (calls === 1 ? 60_000 : 60 * 60_000)
+        ).toISOString();
+
+        return response({
+            success: true,
+            data: {
+                authenticated: true,
+                user: USER,
+                session: {
+                    expiresAt,
+                    absoluteExpiresAt: new Date(Date.now() + 30 * 24 * 60 * 60_000).toISOString()
+                }
+            }
+        });
+    };
+
+    await auth.getSession();
+    assert.equal(calls, 1);
+    assert.ok(listeners.has("pointerdown"));
+    assert.ok(listeners.has("keydown"));
+    assert.ok(listeners.has("touchstart"));
+    assert.ok(listeners.has("visibilitychange"));
+
+    globalThis.document.emit("pointerdown");
+    await new Promise((resolve) => setImmediate(resolve));
+
+    assert.equal(calls, 2);
+
+    globalThis.document.emit("keydown");
+    await new Promise((resolve) => setImmediate(resolve));
+
+    // The refreshed expiry is now outside the refresh window.
+    assert.equal(calls, 2);
 });
 
 test("getSession maps explicit 401 INVALID_SESSION to anonymous", async () => {
