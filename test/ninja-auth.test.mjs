@@ -389,6 +389,34 @@ test("getSession accepts a valid anonymous 200 response", async () => {
     });
 });
 
+test("concurrent getSession calls share one in-flight request", async () => {
+    const { auth } = await initialize({ platform: "extension" });
+    let fetchCalls = 0;
+    let resolveFetch;
+
+    globalThis.fetch = async () => {
+        fetchCalls += 1;
+        return new Promise(resolve => {
+            resolveFetch = resolve;
+        });
+    };
+
+    const first = auth.getSession();
+    const second = auth.getSession();
+
+    assert.equal(fetchCalls, 1);
+
+    resolveFetch(response({
+        success: true,
+        data: AUTHENTICATED_SESSION
+    }));
+
+    const [firstSession, secondSession] = await Promise.all([first, second]);
+    assert.deepEqual(firstSession, AUTHENTICATED_SESSION);
+    assert.deepEqual(secondSession, AUTHENTICATED_SESSION);
+    assert.equal(fetchCalls, 1);
+});
+
 test("Extension lifecycle refreshes a near-expiry session on runtime activity", async () => {
     const { auth } = await initialize({ platform: "extension" });
     let fetchCalls = 0;
