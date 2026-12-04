@@ -271,7 +271,7 @@ export class NinjaAuth {
 
                 // The popup callback has just established the application cookie.
                 // Bypass any previously restored presentation cache after login.
-                const session = await this.fetchSession();
+                const session = await this.fetchSessionSingleFlight();
                 if (!session.authenticated || !session.user) {
                     throw NinjaAuthErrorException(
                         "SESSION_NOT_ESTABLISHED",
@@ -538,7 +538,11 @@ export class NinjaAuth {
         if (!this.currentSession?.authenticated || !this.currentSession.session) return;
 
         const expiresAt = Date.parse(this.currentSession.session.expiresAt);
-        if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return;
+        if (!Number.isFinite(expiresAt)) return;
+        if (expiresAt <= Date.now()) {
+            await this.fetchSessionSingleFlight();
+            return;
+        }
         const refreshAt = this.nextSessionRefreshAt || (expiresAt - this.SESSION_REFRESH_THRESHOLD_MS);
         if (Date.now() < refreshAt) return;
 
@@ -551,7 +555,7 @@ export class NinjaAuth {
         if (now - this.lastSessionRefreshAttemptAt < this.SESSION_REFRESH_RETRY_MS) return;
 
         this.lastSessionRefreshAttemptAt = now;
-        await this.getSession();
+        await this.fetchSessionSingleFlight();
     }
 
     private async createAuthFlow(
@@ -850,14 +854,15 @@ export class NinjaAuth {
             this.currentSession = null;
         }
 
-        // All callers in this SDK runtime share one in-flight session lookup.
-        if (this.sessionRequestInFlight) {
-            return this.sessionRequestInFlight;
-        }
+        return this.fetchSessionSingleFlight();
+    }
+
+    private async fetchSessionSingleFlight(): Promise<NinjaSession> {
+        // All callers in this SDK runtime share one in-flight server lookup.
+        if (this.sessionRequestInFlight) return this.sessionRequestInFlight;
 
         const request = this.fetchSession();
         this.sessionRequestInFlight = request;
-
         try {
             return await request;
         } finally {
