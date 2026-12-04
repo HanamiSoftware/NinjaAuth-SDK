@@ -21,6 +21,7 @@ const AUTHENTICATED_SESSION = {
 };
 
 let originalFetch;
+let originalLocalStorage;
 let originalChrome;
 let originalWindow;
 let originalDocument;
@@ -64,6 +65,18 @@ async function initialize(overrides = {}) {
 
     assert.strictEqual(result, client.auth);
     return client;
+}
+
+function createMemoryStorage() {
+    const values = new Map();
+    return {
+        getItem(key) { return values.has(key) ? values.get(key) : null; },
+        setItem(key, value) { values.set(String(key), String(value)); },
+        removeItem(key) { values.delete(key); },
+        clear() { values.clear(); },
+        key(index) { return Array.from(values.keys())[index] ?? null; },
+        get length() { return values.size; }
+    };
 }
 
 function createChromeMock() {
@@ -126,6 +139,8 @@ function createChromeMock() {
 
 test.beforeEach(() => {
     originalFetch = globalThis.fetch;
+    originalLocalStorage = globalThis.localStorage;
+    globalThis.localStorage = createMemoryStorage();
     originalChrome = globalThis.chrome;
     originalWindow = globalThis.window;
     originalDocument = globalThis.document;
@@ -137,6 +152,9 @@ test.beforeEach(() => {
 
 test.afterEach(() => {
     globalThis.fetch = originalFetch;
+
+    if (originalLocalStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = originalLocalStorage;
 
     if (originalChrome === undefined) {
         delete globalThis.chrome;
@@ -352,6 +370,35 @@ test("platform defaults to web and uses the application session endpoint", async
 });
 
 // Session lookup contract
+
+test("Web getSession restores the cached user after reload without calling /session", async () => {
+    const first = await initialize({ platform: "web" });
+    let fetchCalls = 0;
+    globalThis.fetch = async () => {
+        fetchCalls += 1;
+        return response({ success: true, data: AUTHENTICATED_SESSION });
+    };
+
+    const initial = await first.auth.getSession();
+    assert.deepEqual(initial, AUTHENTICATED_SESSION);
+    assert.equal(fetchCalls, 1);
+
+    const cacheKey = "ninja-auth:session-cache:v1:https%3A%2F%2Fexample.com:test-client";
+    const cached = JSON.parse(globalThis.localStorage.getItem(cacheKey));
+    assert.equal(cached.version, 1);
+    assert.equal(cached.session.user.id, USER.id);
+    assert.equal(typeof cached.nextRefreshAt, "number");
+
+    const reloaded = await initialize({ platform: "web" });
+    globalThis.fetch = async () => {
+        fetchCalls += 1;
+        throw new Error("/v1/session must not be called for a valid cached session");
+    };
+
+    const restored = await reloaded.auth.getSession();
+    assert.deepEqual(restored, AUTHENTICATED_SESSION);
+    assert.equal(fetchCalls, 1);
+});
 
 test("getSession returns an authenticated session and includes cookies", async () => {
     const { auth } = await initialize({ platform: "extension" });
