@@ -18,6 +18,9 @@ Coverage includes:
 - popup blocked/closed and provider cancellation/error paths;
 - callback bridge sends only state and outcome; authorization code, verifier, tokens, and cookie are never posted;
 - session observation and logout contracts for both platform endpoint families;
+- Web silent refresh is triggered by user activity and tab visibility only when `expiresAt` is within the five-minute window, without timers or polling;
+- a successful refresh moves `expiresAt` outside the window and prevents repeated session requests on subsequent activity;
+- cross-tab logout notification updates local session state without a second server logout request;
 - malformed responses, network failures, and operational errors remain errors.
 
 Required commands on the exact branch commit:
@@ -68,6 +71,7 @@ WEB-11 through WEB-14 require real browser/Worker testing. SDK mocks do not prov
 - [ ] Cookie is set only by a response from api.ninjaurl.io.
 - [ ] Cookie has no Domain attribute; it is host-only.
 - [ ] Cookie attributes are HttpOnly; Secure; SameSite=Strict; Path=/.
+- [ ] Cookie `Max-Age` equals the remaining time to `absoluteExpiresAt`, including after a refresh; it does not reset to the rotating `expiresAt`.
 - [ ] Dashboard requests to api.ninjaurl.io use credentials: include.
 - [ ] API CORS allows the exact Dashboard origin and credentials.
 - [ ] Auth Worker CORS allows the exact Dashboard origin for POST /v1/state.

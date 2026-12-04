@@ -96,6 +96,15 @@ export class NinjaAuth {
 
     private config: NinjaAuthConfig | null = null;
 
+    private currentSession: NinjaSession | null = null;
+    private sessionRefreshInFlight: Promise<NinjaSession> | null = null;
+    private lastSessionRefreshAttemptAt = 0;
+    private sessionLifecycleInstalled = false;
+    private sessionChannel: BroadcastChannel | null = null;
+
+    private readonly SESSION_REFRESH_THRESHOLD_MS = 5 * 60 * 1000;
+    private readonly SESSION_REFRESH_RETRY_MS = 30 * 1000;
+
     public readonly version = VERSION;
     private static instance: NinjaAuth | null = null;
 
@@ -164,6 +173,10 @@ export class NinjaAuth {
 				scopes: mergedScopes,
 				resource: config.resource
     };
+
+    if (supportedPlatforms === "web") {
+        this.installSessionLifecycle();
+    }
 
     return this;
 }
@@ -365,6 +378,101 @@ export class NinjaAuth {
             return false;
         }
         return true;
+    }
+
+    /**
+     * Installs event-driven session checks for Web applications.
+     * No timer or polling is used: activity and tab visibility are the only triggers.
+     */
+    private installSessionLifecycle(): void {
+        if (this.sessionLifecycleInstalled || this.config?.platform !== "web") {
+            return;
+        }
+
+        this.sessionLifecycleInstalled = true;
+
+        const checkSession = (): void => {
+            void this.refreshSessionIfNeeded().catch(() => {
+                // Temporary failures preserve the cached session; the next event retries.
+            });
+        };
+
+        if (typeof document !== "undefined") {
+            document.addEventListener("pointerdown", checkSession, { passive: true });
+            document.addEventListener("keydown", checkSession, { passive: true });
+            document.addEventListener("touchstart", checkSession, { passive: true });
+            document.addEventListener("scroll", checkSession, { passive: true });
+            document.addEventListener("visibilitychange", () => {
+                if (document.visibilityState === "visible") {
+                    checkSession();
+                }
+            });
+        }
+
+        if (typeof window !== "undefined" && typeof BroadcastChannel !== "undefined") {
+            this.sessionChannel = new BroadcastChannel("ninja-auth-session");
+            this.sessionChannel.addEventListener("message", (event: MessageEvent) => {
+                if (event.data?.type !== "logout") {
+                    return;
+                }
+
+                const anonymousSession: NinjaSession = {
+                    authenticated: false,
+                    user: null,
+                    session: null
+                };
+                this.currentSession = anonymousSession;
+                this.dispatchSessionChange(anonymousSession);
+            });
+        }
+    }
+
+    private dispatchSessionChange(session: NinjaSession): void {
+        if (typeof window === "undefined" || typeof CustomEvent === "undefined") {
+            return;
+        }
+
+        window.dispatchEvent(
+            new CustomEvent("ninja-auth:sessionchange", { detail: session })
+        );
+    }
+
+    private async refreshSessionIfNeeded(): Promise<void> {
+        if (
+            this.config?.platform !== "web" ||
+            !this.currentSession?.authenticated ||
+            !this.currentSession.session
+        ) {
+            return;
+        }
+
+        const expiresAt = Date.parse(this.currentSession.session.expiresAt);
+        if (!Number.isFinite(expiresAt)) {
+            return;
+        }
+
+        if (expiresAt - Date.now() > this.SESSION_REFRESH_THRESHOLD_MS) {
+            return;
+        }
+
+        if (this.sessionRefreshInFlight) {
+            await this.sessionRefreshInFlight;
+            return;
+        }
+
+        const now = Date.now();
+        if (now - this.lastSessionRefreshAttemptAt < this.SESSION_REFRESH_RETRY_MS) {
+            return;
+        }
+
+        this.lastSessionRefreshAttemptAt = now;
+        this.sessionRefreshInFlight = this.getSession();
+
+        try {
+            await this.sessionRefreshInFlight;
+        } finally {
+            this.sessionRefreshInFlight = null;
+        }
     }
 
 
@@ -629,6 +737,15 @@ export class NinjaAuth {
                 result.data
             );
         }
+
+        const anonymousSession: NinjaSession = {
+            authenticated: false,
+            user: null,
+            session: null
+        };
+        this.currentSession = anonymousSession;
+        this.dispatchSessionChange(anonymousSession);
+        this.sessionChannel?.postMessage({ type: "logout" });
     }
 
 		/**
@@ -692,11 +809,15 @@ export class NinjaAuth {
         isRecord(result.error) &&
         result.error.code === "INVALID_SESSION"
     ) {
-        return {
+        const anonymousSession: NinjaSession = {
             authenticated: false,
             user: null,
             session: null
         };
+        this.currentSession = anonymousSession;
+        this.dispatchSessionChange(anonymousSession);
+        this.sessionChannel?.postMessage({ type: "logout" });
+        return anonymousSession;
     }
 
     if (!response.ok || result.success !== true) {
@@ -716,6 +837,8 @@ export class NinjaAuth {
         );
     }
 
+    this.currentSession = result.data;
+    this.dispatchSessionChange(result.data);
     return result.data;
 }
 }

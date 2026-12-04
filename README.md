@@ -39,6 +39,8 @@ The singleton is scoped to one JavaScript runtime. Separate pages, workers, or e
 - Server-to-server authorization-code exchange with Ninja Connect for the Web flow; the Chrome Extension flow retains its existing exchange contract.
 - Environment-aware endpoints; production is the default.
 - Current-session lookup through `getSession()`; it does not start interactive login.
+- Web silent refresh driven by user activity (`pointerdown`, `keydown`, `touchstart`, `scroll`) and tab visibility; no timer or polling.
+- Cross-tab logout notification through `BroadcastChannel`, without coordinating or duplicating backend refresh/logout concurrency.
 - Current-session logout through `logout()`.
 - Typed SDK errors and OAuth transaction cleanup.
 
