@@ -421,6 +421,13 @@ test("Extension lifecycle refreshes a near-expiry session on runtime activity", 
 
     chromeMock.runtime.onMessage.dispatch(
         { type: "USER_ACTION" },
+        { id: "another-extension" }
+    );
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(fetchCalls, 1);
+
+    chromeMock.runtime.onMessage.dispatch(
+        { type: "USER_ACTION" },
         { id: "test-extension" }
     );
     await new Promise(resolve => setImmediate(resolve));
