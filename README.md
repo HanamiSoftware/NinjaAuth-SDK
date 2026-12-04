@@ -38,9 +38,9 @@ The singleton is scoped to one JavaScript runtime. Separate pages, workers, or e
 - PKCE S256 and UUID state generation, with callback-state validation.
 - Server-to-server authorization-code exchange with Ninja Connect for the Web flow; the Chrome Extension flow retains its existing exchange contract.
 - Environment-aware endpoints; production is the default.
-- Current-session lookup through `getSession()`; it does not start interactive login.
+- Current-session lookup through `getSession()`; it does not start interactive login. On Web, an unexpired presentation session and its next-refresh timestamp are restored from `localStorage`, so a page reload does not immediately call `/v1/session`.
 - Platform-specific, event-driven silent session checks through a shared `SessionLifecycle` contract: Web observes DOM activity and tab visibility; Chrome Extension observes runtime activity and service-worker startup/update events.
-- Common session coordination in `NinjaAuth`: five-minute expiry threshold, in-flight request de-duplication, retry cooldown and session-change notification. No timer or polling is used.
+- Common session coordination in `NinjaAuth`: five-minute expiry threshold, in-flight request de-duplication, retry cooldown and session-change notification. Web cache stores the user/session presentation fields and a refresh timestamp only; it stores no cookie, token or session secret. No timer or polling is used.
 - Web cross-tab logout notification through `BroadcastChannel`. Extension session state is owned by its background runtime and propagated to extension UI through the runtime message layer; the SDK does not introduce a second cross-context session store.
 - Current-session logout through `logout()`.
 - Typed SDK errors and OAuth transaction cleanup.

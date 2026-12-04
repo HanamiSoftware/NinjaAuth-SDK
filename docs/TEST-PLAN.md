@@ -23,7 +23,9 @@ Coverage includes:
 - callback bridge sends only state and outcome; authorization code, verifier, tokens, and cookie are never posted;
 - same-tab callback bridge handles a missing opener, scrubs callback parameters, and returns to the application origin;
 - session observation and logout contracts for both platform endpoint families, including exact origin/path and `credentials: "include"` assertions;
-- Web lifecycle adapter triggers a session check from user activity and tab visibility only when `expiresAt` is within the five-minute window, without timers or polling;
+- Web `getSession()` restores an unexpired cached user/session and persisted `nextRefreshAt` timestamp from `localStorage` after reload without calling `/v1/session`;
+- Web lifecycle adapter triggers a session check from user activity and tab visibility only when the persisted refresh timestamp is due, without timers or polling;
+- Web cache is updated after successful session lookup and cleared on confirmed logout or `401 INVALID_SESSION`; no cookie, token or session secret is stored;
 - Extension lifecycle adapter triggers a session check from Chrome runtime activity and re-observes the session on runtime startup/update;
 - concurrent explicit and lifecycle-triggered `getSession()` calls in one SDK runtime share a single request;
 - a successful refresh moves `expiresAt` outside the window and prevents repeated session requests on subsequent activity;

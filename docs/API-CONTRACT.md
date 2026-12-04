@@ -25,8 +25,9 @@ await auth.logout();
 - `login()` returns `Promise<NinjaUser>`.
 - `getSession()` observes the current session; it never starts interactive login.
 - `platform` accepts only `web` or `extension` and defaults to `web`; `environment` accepts only `development` or `production` and defaults to `production`.
-- For Web, `init()` installs event-driven session checks. User interaction (`pointerdown`, `keydown`, `touchstart`, `scroll`) and returning to a visible tab trigger a check only when cached `expiresAt` is within five minutes.
-- The SDK calls the existing `/v1/session` endpoint; the backend decides whether to refresh. The SDK does not implement token refresh, timers, polling, or cross-tab refresh locks.
+- For Web, `init()` restores an unexpired cached presentation session from `localStorage`, including the user profile, `expiresAt`, `absoluteExpiresAt`, and a persisted `nextRefreshAt` Unix-millisecond timestamp. `getSession()` returns that cache immediately after a page reload instead of calling `/v1/session`.
+- User interaction (`pointerdown`, `keydown`, `touchstart`, `scroll`) and returning to a visible tab trigger a check only when the persisted `nextRefreshAt` has been reached. The SDK calls the existing `/v1/session` endpoint; the backend decides whether to refresh. A successful response updates the cached profile and timestamp. The SDK does not implement token refresh, timers, polling, or cross-tab refresh locks.
+- The Web cache is scoped by application API origin and client ID, contains presentation/session-expiry metadata only, and is cleared on confirmed logout or invalid session. It never stores cookies, tokens, or session secrets. Extension storage and behavior are unchanged.
 - A temporary session-check failure preserves the last known client session; an explicit `401 INVALID_SESSION` changes it to unauthenticated.
 - A successful logout is broadcast to other tabs using `BroadcastChannel`; no cookie, token, or session secret is broadcast.
 - `logout()` resolves only after the server confirms `data.loggedOut === true`.

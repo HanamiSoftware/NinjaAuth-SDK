@@ -101,6 +101,7 @@ export class NinjaAuth {
     private currentSession: NinjaSession | null = null;
     private sessionRequestInFlight: Promise<NinjaSession> | null = null;
     private lastSessionRefreshAttemptAt = 0;
+    private nextSessionRefreshAt = 0;
     private sessionLifecycle: SessionLifecycle | null = null;
 
     private readonly SESSION_REFRESH_THRESHOLD_MS = 5 * 60 * 1000;
@@ -181,6 +182,10 @@ export class NinjaAuth {
 				scopes: mergedScopes,
 				resource: config.resource
     };
+
+    if (supportedPlatforms === "web") {
+        this.restoreSessionCache();
+    }
 
     this.sessionLifecycle = createSessionLifecycle(supportedPlatforms);
     this.sessionLifecycle.install({
@@ -264,7 +269,9 @@ export class NinjaAuth {
                     );
                 }
 
-                const session = await this.getSession();
+                // The popup callback has just established the application cookie.
+                // Bypass any previously restored presentation cache after login.
+                const session = await this.fetchSessionSingleFlight();
                 if (!session.authenticated || !session.user) {
                     throw NinjaAuthErrorException(
                         "SESSION_NOT_ESTABLISHED",
@@ -401,6 +408,98 @@ export class NinjaAuth {
     }
 
 
+    private getSessionCacheKey(): string | null {
+        if (this.config?.platform !== "web" || !this.config.clientId) return null;
+        try {
+            const callbackUrl = new URL(this.config.redirectUri);
+            return `ninja-auth:session-cache:v1:${encodeURIComponent(callbackUrl.origin)}:${encodeURIComponent(this.config.clientId)}`;
+        } catch {
+            return null;
+        }
+    }
+
+    private getLocalStorage(): Storage | null {
+        try {
+            if (typeof localStorage !== "undefined") return localStorage;
+        } catch {
+            // Storage can be unavailable in restricted browser contexts.
+        }
+        return null;
+    }
+
+    private restoreSessionCache(): void {
+        const key = this.getSessionCacheKey();
+        const storage = this.getLocalStorage();
+        if (!key || !storage) return;
+
+        try {
+            const raw = storage.getItem(key);
+            if (!raw) return;
+            const cached: unknown = JSON.parse(raw);
+            if (
+                !isRecord(cached) ||
+                cached.version !== 1 ||
+                typeof cached.nextRefreshAt !== "number" ||
+                !Number.isFinite(cached.nextRefreshAt) ||
+                !isNinjaSession(cached.session) ||
+                !cached.session.authenticated ||
+                !cached.session.session
+            ) {
+                storage.removeItem(key);
+                return;
+            }
+
+            const expiresAt = Date.parse(cached.session.session.expiresAt);
+            const absoluteExpiresAt = Date.parse(cached.session.session.absoluteExpiresAt);
+            if (expiresAt <= Date.now() || absoluteExpiresAt <= Date.now()) {
+                storage.removeItem(key);
+                return;
+            }
+
+            this.currentSession = cached.session;
+            this.nextSessionRefreshAt = cached.nextRefreshAt;
+        } catch {
+            try { storage.removeItem(key); } catch { /* Best-effort cache cleanup. */ }
+        }
+    }
+
+    private persistSessionCache(session: NinjaSession): void {
+        if (this.config?.platform !== "web") return;
+        const key = this.getSessionCacheKey();
+        const storage = this.getLocalStorage();
+        if (!key || !storage) return;
+
+        if (!session.authenticated || !session.session) {
+            this.clearSessionCache();
+            return;
+        }
+
+        const expiresAt = Date.parse(session.session.expiresAt);
+        if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+            this.clearSessionCache();
+            return;
+        }
+
+        this.nextSessionRefreshAt = expiresAt - this.SESSION_REFRESH_THRESHOLD_MS;
+        try {
+            storage.setItem(key, JSON.stringify({
+                version: 1,
+                nextRefreshAt: this.nextSessionRefreshAt,
+                session
+            }));
+        } catch {
+            // A full or disabled localStorage must not break authentication.
+        }
+    }
+
+    private clearSessionCache(): void {
+        this.nextSessionRefreshAt = 0;
+        const key = this.getSessionCacheKey();
+        const storage = this.getLocalStorage();
+        if (!key || !storage) return;
+        try { storage.removeItem(key); } catch { /* Best-effort cache cleanup. */ }
+    }
+
     private ensureInitialized(): boolean {
         if (!this.config) {
             return false;
@@ -428,6 +527,7 @@ export class NinjaAuth {
             session: null
         };
         this.currentSession = anonymousSession;
+        this.clearSessionCache();
         this.dispatchSessionChange(anonymousSession);
         if (notifyOtherContexts) {
             this.sessionLifecycle?.notifyLogout();
@@ -438,7 +538,13 @@ export class NinjaAuth {
         if (!this.currentSession?.authenticated || !this.currentSession.session) return;
 
         const expiresAt = Date.parse(this.currentSession.session.expiresAt);
-        if (!Number.isFinite(expiresAt) || expiresAt - Date.now() > this.SESSION_REFRESH_THRESHOLD_MS) return;
+        if (!Number.isFinite(expiresAt)) return;
+        if (expiresAt <= Date.now()) {
+            await this.fetchSessionSingleFlight();
+            return;
+        }
+        const refreshAt = this.nextSessionRefreshAt || (expiresAt - this.SESSION_REFRESH_THRESHOLD_MS);
+        if (Date.now() < refreshAt) return;
 
         if (this.sessionRequestInFlight) {
             await this.sessionRequestInFlight;
@@ -449,7 +555,7 @@ export class NinjaAuth {
         if (now - this.lastSessionRefreshAttemptAt < this.SESSION_REFRESH_RETRY_MS) return;
 
         this.lastSessionRefreshAttemptAt = now;
-        await this.getSession();
+        await this.fetchSessionSingleFlight();
     }
 
     private async createAuthFlow(
@@ -735,14 +841,28 @@ export class NinjaAuth {
             );
         }
 
-        // All callers in this SDK runtime share one in-flight session lookup.
-        if (this.sessionRequestInFlight) {
-            return this.sessionRequestInFlight;
+        // Web restores a still-unexpired presentation session from localStorage.
+        // The persisted timestamp gates event-driven refresh; no request is made
+        // merely because the page or SDK runtime was recreated.
+        if (this.config!.platform === "web" && this.currentSession?.authenticated && this.currentSession.session) {
+            const expiresAt = Date.parse(this.currentSession.session.expiresAt);
+            const absoluteExpiresAt = Date.parse(this.currentSession.session.absoluteExpiresAt);
+            if (expiresAt > Date.now() && absoluteExpiresAt > Date.now()) {
+                return this.currentSession;
+            }
+            this.clearSessionCache();
+            this.currentSession = null;
         }
+
+        return this.fetchSessionSingleFlight();
+    }
+
+    private async fetchSessionSingleFlight(): Promise<NinjaSession> {
+        // All callers in this SDK runtime share one in-flight server lookup.
+        if (this.sessionRequestInFlight) return this.sessionRequestInFlight;
 
         const request = this.fetchSession();
         this.sessionRequestInFlight = request;
-
         try {
             return await request;
         } finally {
@@ -826,6 +946,7 @@ export class NinjaAuth {
         }
 
         this.currentSession = result.data;
+        this.persistSessionCache(result.data);
         this.dispatchSessionChange(result.data);
         return result.data;
     }
