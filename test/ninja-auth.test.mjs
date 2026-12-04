@@ -68,6 +68,7 @@ async function initialize(overrides = {}) {
 
 function createChromeMock() {
     const transactions = new Map();
+    const runtimeMessages = [];
     const createEvent = () => {
         const listeners = new Set();
         return {
@@ -83,6 +84,8 @@ function createChromeMock() {
         transactions,
         runtime: {
             id: "test-extension",
+            messages: runtimeMessages,
+            sendMessage: async (message) => { runtimeMessages.push(message); },
             onMessage: createEvent(),
             onStartup: createEvent(),
             onInstalled: createEvent()
@@ -411,6 +414,10 @@ test("Extension lifecycle refreshes a near-expiry session on runtime activity", 
 
     await auth.getSession();
     assert.equal(fetchCalls, 1);
+    assert.equal(
+        chromeMock.runtime.messages.at(-1).type,
+        "USER_UPDATED"
+    );
 
     chromeMock.runtime.onMessage.dispatch(
         { type: "USER_ACTION" },
