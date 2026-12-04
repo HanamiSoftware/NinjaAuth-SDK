@@ -68,9 +68,25 @@ async function initialize(overrides = {}) {
 
 function createChromeMock() {
     const transactions = new Map();
+    const createEvent = () => {
+        const listeners = new Set();
+        return {
+            addListener(listener) { listeners.add(listener); },
+            removeListener(listener) { listeners.delete(listener); },
+            dispatch(...args) {
+                for (const listener of listeners) listener(...args);
+            }
+        };
+    };
 
     return {
         transactions,
+        runtime: {
+            id: "test-extension",
+            onMessage: createEvent(),
+            onStartup: createEvent(),
+            onInstalled: createEvent()
+        },
         identity: {
             launchWebAuthFlow: async ({ url }) => {
                 const authorizationUrl = new URL(url);
@@ -368,6 +384,77 @@ test("getSession accepts a valid anonymous 200 response", async () => {
         user: null,
         session: null
     });
+});
+
+test("Extension lifecycle refreshes a near-expiry session on runtime activity", async () => {
+    const { auth } = await initialize({ platform: "extension" });
+    let fetchCalls = 0;
+
+    globalThis.fetch = async () => {
+        fetchCalls += 1;
+        const expiresAt = fetchCalls === 1
+            ? new Date(Date.now() + 4 * 60 * 1000).toISOString()
+            : new Date(Date.now() + 60 * 60 * 1000).toISOString();
+
+        return response({
+            success: true,
+            data: {
+                authenticated: true,
+                user: USER,
+                session: {
+                    expiresAt,
+                    absoluteExpiresAt: AUTHENTICATED_SESSION.session.absoluteExpiresAt
+                }
+            }
+        });
+    };
+
+    await auth.getSession();
+    assert.equal(fetchCalls, 1);
+
+    chromeMock.runtime.onMessage.dispatch(
+        { type: "USER_ACTION" },
+        { id: "test-extension" }
+    );
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(fetchCalls, 2);
+
+    // Authentication transitions are handled by their explicit SDK methods.
+    chromeMock.runtime.onMessage.dispatch(
+        { type: "LOGIN" },
+        { id: "test-extension" }
+    );
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(fetchCalls, 2);
+});
+
+test("Extension lifecycle re-observes the session when the runtime resumes", async () => {
+    const { auth } = await initialize({ platform: "extension" });
+    let fetchCalls = 0;
+
+    globalThis.fetch = async () => {
+        fetchCalls += 1;
+        return response({
+            success: true,
+            data: {
+                authenticated: false,
+                user: null,
+                session: null
+            }
+        });
+    };
+
+    chromeMock.runtime.onStartup.dispatch();
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(fetchCalls, 1);
+    assert.deepEqual(await auth.getSession(), {
+        authenticated: false,
+        user: null,
+        session: null
+    });
+    assert.equal(fetchCalls, 1);
 });
 
 test("Web tabs apply a broadcast logout without issuing another logout request", async () => {
