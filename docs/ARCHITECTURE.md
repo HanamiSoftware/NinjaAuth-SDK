@@ -66,7 +66,7 @@ A platform event only causes a session lookup when the cached session is within 
 
 There are no refresh timers or polling loops. The SDK does not coordinate backend refresh locks: the application backend or Ninja Connect remains authoritative for refresh and logout concurrency. Temporary failures do not automatically erase a cached authenticated session.
 
-The Extension background is the session authority for its UI contexts. The SDK Extension adapter does not use Web `BroadcastChannel`; the background integration is responsible for broadcasting the result to the side panel.
+The Extension background is the session authority for its UI contexts. The SDK Extension adapter does not use Web `BroadcastChannel`; it propagates confirmed session changes to extension UI clients through the existing `USER_UPDATED` runtime message contract.
 
 ## Identity and authorization are separate
 
