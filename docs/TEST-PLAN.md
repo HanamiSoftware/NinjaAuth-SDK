@@ -71,6 +71,7 @@ WEB-11 through WEB-14 require real browser/Worker testing. SDK mocks do not prov
 - [ ] Cookie is set only by a response from api.ninjaurl.io.
 - [ ] Cookie has no Domain attribute; it is host-only.
 - [ ] Cookie attributes are HttpOnly; Secure; SameSite=Strict; Path=/.
+- [ ] Cookie `Max-Age` equals the remaining time to `absoluteExpiresAt`, including after a refresh; it does not reset to the rotating `expiresAt`.
 - [ ] Dashboard requests to api.ninjaurl.io use credentials: include.
 - [ ] API CORS allows the exact Dashboard origin and credentials.
 - [ ] Auth Worker CORS allows the exact Dashboard origin for POST /v1/state.
