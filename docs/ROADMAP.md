@@ -34,7 +34,7 @@ The constructor enforces a singleton within one JavaScript runtime. `init()` is 
 | Configuration | Required client ID and redirect URI; platform defaults to Web; environment defaults to production | Unit tests cover validation; verify exact consumer configuration separately |
 | Chrome Extension login | Authorization Code + PKCE, transaction storage, callback-state validation and exchange | Chrome/Worker E2E must be tied to exact commits |
 | Web login | Desktop popup or mobile same-tab navigation, server-side state registration, callback outcome/state validation and application session lookup | Mocked SDK coverage does not prove live popup, mobile navigation, cookie or CORS behavior |
-| Session lookup | `getSession()` observes current session and does not initiate login; Web activity/visibility events trigger silent checks within five minutes of expiry | Explicit `401 INVALID_SESSION` is unauthenticated; operational failures remain errors; no timer or polling |
+| Session lookup | `getSession()` observes current session and does not initiate login; Web and Extension platform lifecycle adapters trigger silent checks within five minutes of expiry | Explicit `401 INVALID_SESSION` is unauthenticated; operational failures remain errors; no timer or polling; runtime/browser integration still requires verification |
 | Logout | Uses platform-appropriate endpoint and requires explicit `loggedOut === true` confirmation; Web logout is broadcast to other tabs | Verify revocation, cookie clearing and login-again in browser |
 | Web bridge | `completeWebAuthCallback()` forwards only state and outcome | Verify exact origin and opener behavior in browser |
 | Types | `NinjaAuthConfig`, `NinjaUser`, `NinjaSession` exported by package entry point | Add/retain type-level export tests |
@@ -49,6 +49,12 @@ The constructor enforces a singleton within one JavaScript runtime. `init()` is 
 - Only explicit `401 INVALID_SESSION` is normalized to unauthenticated. Network failures, malformed responses and other operational failures remain errors.
 - The Web flow uses an application backend callback and application-owned session. The Extension flow retains its platform-specific transaction and session contract.
 - No repository transfer, merge, or deployment is implied by SDK implementation or tests.
+
+### Session lifecycle implementation
+
+The development source now separates event observation behind `SessionLifecycle`, with `WebSessionLifecycle` and `ExtensionSessionLifecycle` implementations. `NinjaAuth` retains the common expiry threshold, in-flight lookup de-duplication and retry cooldown. The Extension adapter is intended to run in the background service worker, with the background runtime remaining the session authority for side-panel clients.
+
+Automated tests cover the SDK event wiring. They do not replace Chrome integration checks for service-worker restart, runtime message delivery, side-panel activity and broker session behavior.
 
 ## 4. Test and evidence status
 

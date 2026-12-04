@@ -53,6 +53,21 @@ The SDK is designed to be provider-neutral and reusable by independent applicati
 
 The Chrome Extension flow retains its platform-specific launcher, transaction storage and broker session endpoints. The Web application callback/session flow does not replace or repurpose Extension behavior.
 
+## Session lifecycle
+
+The session lifecycle follows the same platform-adapter pattern as authorization:
+
+- `SessionLifecycle` defines the platform boundary.
+- `WebSessionLifecycle` observes browser activity (`pointerdown`, `keydown`, `touchstart`, `scroll`) and tab visibility. It uses `BroadcastChannel` only to propagate a confirmed logout to other Web tabs.
+- `ExtensionSessionLifecycle` observes Chrome runtime messages and runtime startup/update events. It is designed for the Extension background runtime, where the SDK instance is shared by the side-panel UI through the existing runtime message contract.
+- `NinjaAuth` owns the common session state, five-minute refresh threshold, in-flight `getSession()` de-duplication and retry cooldown. The platform adapters do not implement token refresh or session validity rules.
+
+A platform event only causes a session lookup when the cached session is within the refresh window. On Extension runtime resume, the SDK re-observes the server session; the Extension background may also explicitly call `getSession()`, and concurrent calls in the same SDK runtime share one request.
+
+There are no refresh timers or polling loops. The SDK does not coordinate backend refresh locks: the application backend or Ninja Connect remains authoritative for refresh and logout concurrency. Temporary failures do not automatically erase a cached authenticated session.
+
+The Extension background is the session authority for its UI contexts. The SDK Extension adapter does not use Web `BroadcastChannel`; it propagates confirmed session changes to extension UI clients through the existing `USER_UPDATED` runtime message contract.
+
 ## Identity and authorization are separate
 
 - Shared identity is established by the broker.

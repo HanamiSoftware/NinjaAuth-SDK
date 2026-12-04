@@ -23,7 +23,9 @@ Coverage includes:
 - callback bridge sends only state and outcome; authorization code, verifier, tokens, and cookie are never posted;
 - same-tab callback bridge handles a missing opener, scrubs callback parameters, and returns to the application origin;
 - session observation and logout contracts for both platform endpoint families, including exact origin/path and `credentials: "include"` assertions;
-- Web silent refresh is triggered by user activity and tab visibility only when `expiresAt` is within the five-minute window, without timers or polling;
+- Web lifecycle adapter triggers a session check from user activity and tab visibility only when `expiresAt` is within the five-minute window, without timers or polling;
+- Extension lifecycle adapter triggers a session check from Chrome runtime activity and re-observes the session on runtime startup/update;
+- concurrent explicit and lifecycle-triggered `getSession()` calls in one SDK runtime share a single request;
 - a successful refresh moves `expiresAt` outside the window and prevents repeated session requests on subsequent activity;
 - cross-tab logout notification updates local session state without a second server logout request;
 - malformed responses, network failures, and operational errors remain errors.
@@ -38,6 +40,15 @@ Required commands on the exact branch commit:
     npm test
 
 Record the commit SHA and complete output. Do not mark the suite green until all three commands finish successfully.
+
+### Extension lifecycle automated cases
+
+- [ ] A near-expiry Extension session is checked after an internal runtime activity message.
+- [ ] `LOGIN` and `LOGOUT` messages do not start an additional lifecycle lookup; their explicit SDK flows remain authoritative.
+- [ ] `runtime.onStartup` and `runtime.onInstalled` cause the Extension SDK runtime to re-observe the server session.
+- [ ] An explicit `getSession()` racing with a lifecycle event produces one request in the same SDK runtime.
+- [ ] External-extension messages do not trigger the local lifecycle.
+- [ ] Disposing an adapter removes all registered Chrome listeners.
 
 ## 2. Auth Worker transaction-store tests
 
