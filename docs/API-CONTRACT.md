@@ -112,6 +112,7 @@ For NinjaURL, those Web endpoints are hosted on `api.ninjaurl.io`. The Dashboard
 - NinjaURL sets `ninja_session` only from a response served by `api.ninjaurl.io`.
 - The cookie is host-only: no `Domain` attribute.
 - Cookie attributes: `HttpOnly; Secure; SameSite=Strict; Path=/`.
+- Cookie `Max-Age` is the remaining time until `absoluteExpiresAt`, never the shorter rotating `expiresAt`; refresh must not extend the absolute session lifetime.
 - The Dashboard uses credentialed requests to `api.ninjaurl.io`; the browser must accept the cookie for same-site, cross-origin requests.
 - The shared `NINJAURL_EXCHANGE_SECRET` must be configured as a Worker secret on both the Auth Worker and the NinjaURL API Worker. Use the same high-entropy value; never put it in browser code.
 - The Auth Worker must have the `OAUTH_TRANSACTIONS` Durable Object binding and the `oauth-state-v1` migration deployed.
