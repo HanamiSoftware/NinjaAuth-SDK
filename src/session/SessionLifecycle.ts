@@ -18,6 +18,7 @@ export interface SessionLifecycleHandlers {
  */
 export interface SessionLifecycle {
     install(handlers: SessionLifecycleHandlers): void;
+    notifySessionChange(session: NinjaSession): void;
     notifyLogout(): void;
     dispose(): void;
 }
