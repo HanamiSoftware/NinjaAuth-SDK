@@ -15,8 +15,8 @@ const AUTHENTICATED_SESSION = {
     authenticated: true,
     user: USER,
     session: {
-        expiresAt: "2026-11-02T12:00:00.000Z",
-        absoluteExpiresAt: "2026-11-09T12:00:00.000Z"
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        absoluteExpiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
     }
 };
 
@@ -53,9 +53,12 @@ async function createClient() {
 async function initialize(overrides = {}) {
     const client = await createClient();
 
+    // Generic SDK contract tests use the Extension adapter unless a Web
+    // scenario explicitly opts in. Platform-default behavior is tested separately.
     const result = client.auth.init({
         clientId: "test-client",
         redirectUri: "https://example.com/callback",
+        platform: "extension",
         environment: "development",
         ...overrides
     });
@@ -243,11 +246,14 @@ test("init defaults the environment to production", async () => {
 
     auth.init({
         clientId: "test-client",
-        redirectUri: "https://example.com/callback"
+        redirectUri: "https://example.com/callback",
+        platform: "extension"
     });
 
-    globalThis.fetch = async (url) => {
+    globalThis.fetch = async (url, options) => {
         assert.equal(url, "https://auth.ninjaconnect.io/v1/session");
+        assert.equal(options.method, "GET");
+        assert.equal(options.credentials, "include");
         return response({
             success: true,
             data: {
@@ -305,37 +311,26 @@ test("a failed init validation leaves the singleton available for a valid init",
     );
 });
 
-test("platform defaults to extension", async () => {
+test("platform defaults to web and uses the application session endpoint", async () => {
     const { auth } = await createClient();
-    let authorizationLaunches = 0;
-
     auth.init({
         clientId: "test-client",
-        redirectUri: "https://example.com/callback",
-        environment: "development"
+        redirectUri: "https://dashboard.example.com/auth/callback"
     });
 
-    chromeMock.identity.launchWebAuthFlow = async ({ url }) => {
-        authorizationLaunches += 1;
-        const authorizationUrl = new URL(url);
-        const callbackUrl = new URL(
-            authorizationUrl.searchParams.get("redirect_uri")
-        );
-        callbackUrl.searchParams.set("code", "authorization-code");
-        callbackUrl.searchParams.set(
-            "state",
-            authorizationUrl.searchParams.get("state")
-        );
-        return callbackUrl.toString();
+    let requestedUrl;
+    globalThis.fetch = async (url, options) => {
+        requestedUrl = url;
+        assert.equal(options.method, "GET");
+        assert.equal(options.credentials, "include");
+        return response({
+            success: true,
+            data: { authenticated: false, user: null, session: null }
+        });
     };
 
-    globalThis.fetch = async () => response({
-        success: true,
-        data: { user: USER }
-    });
-
-    assert.deepEqual(await auth.login(), USER);
-    assert.equal(authorizationLaunches, 1);
+    await auth.getSession();
+    assert.equal(requestedUrl, "https://dashboard.example.com/v1/session");
 });
 
 // Session lookup contract
@@ -631,6 +626,35 @@ test("logout rejects non-JSON responses", async () => {
         auth.logout(),
         (error) => error.code === "INVALID_RESPONSE"
     );
+});
+
+test("Web session lookup and logout use the application API origin", async () => {
+    const { auth } = await initialize({
+        platform: "web",
+        redirectUri: "https://api.example.com/v1/auth/callback"
+    });
+    const requests = [];
+
+    globalThis.fetch = async (url, options) => {
+        requests.push({ url, options });
+        if (url === "https://api.example.com/v1/session") {
+            return response({ success: true, data: AUTHENTICATED_SESSION });
+        }
+        if (url === "https://api.example.com/v1/logout") {
+            return response({ success: true, data: { loggedOut: true } });
+        }
+        assert.fail("Unexpected Web session request: " + url);
+    };
+
+    assert.deepEqual(await auth.getSession(), AUTHENTICATED_SESSION);
+    await auth.logout();
+
+    assert.deepEqual(requests.map(({ url }) => url), [
+        "https://api.example.com/v1/session",
+        "https://api.example.com/v1/logout"
+    ]);
+    assert.ok(requests.every(({ options }) => options.credentials === "include"));
+    assert.equal(requests[1].options.method, "POST");
 });
 
 // Authorization Code + PKCE flow
@@ -1038,36 +1062,16 @@ test("web login opens a popup synchronously and completes through the backend ca
     assert.equal(browser.values.size, 0);
 });
 
-test("web login resolves its client ID from the exact registered callback when omitted", async () => {
-    const { auth } = await initialize({
-        clientId: undefined,
-        platform: "web",
-        redirectUri: "https://api.example.com/v1/auth/callback"
-    });
-    const browser = createWebWindowMock();
-    globalThis.window = browser.window;
-    let stateBody;
-
-    globalThis.fetch = async (url, options) => {
-        if (url === "http://127.0.0.1:8787/v1/state") {
-            stateBody = JSON.parse(options.body);
-            return response({
-                success: true,
-                data: {
-                    clientId: "resolved-client",
-                    authorizationUrl: brokerAuthorizationUrl(stateBody.state)
-                }
-            });
-        }
-        if (url === "https://api.example.com/v1/session") {
-            return response({ success: true, data: AUTHENTICATED_SESSION });
-        }
-        assert.fail("Unexpected SDK request: " + url);
-    };
-
-    assert.deepEqual(await auth.login(), USER);
-    assert.equal(Object.hasOwn(stateBody, "client_id"), false);
-    assert.equal(browser.popup.closed, true);
+test("Web initialization rejects a missing clientId before registering a transaction", async () => {
+    const { auth } = await createClient();
+    assert.throws(
+        () => auth.init({
+            clientId: "",
+            platform: "web",
+            redirectUri: "https://api.example.com/v1/auth/callback"
+        }),
+        (error) => error.code === "CONFIGURATION"
+    );
 });
 
 test("web login rejects callback state mismatch after registering the server transaction", async () => {
