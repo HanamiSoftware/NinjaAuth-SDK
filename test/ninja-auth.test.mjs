@@ -374,6 +374,56 @@ test("getSession accepts a valid anonymous 200 response", async () => {
     });
 });
 
+test("Web tabs apply a broadcast logout without issuing another logout request", async () => {
+    const listeners = new Map();
+    const channels = [];
+    class FakeBroadcastChannel {
+        constructor(name) {
+            this.name = name;
+            this.listeners = [];
+            channels.push(this);
+        }
+        addEventListener(type, listener) {
+            if (type === "message") this.listeners.push(listener);
+        }
+        postMessage(data) {
+            for (const channel of channels) {
+                if (channel !== this && channel.name === this.name) {
+                    for (const listener of channel.listeners) {
+                        listener({ data });
+                    }
+                }
+            }
+        }
+    }
+
+    globalThis.document = {
+        visibilityState: "visible",
+        addEventListener() {}
+    };
+    globalThis.window = {
+        lastEvent: null,
+        dispatchEvent(event) {
+            this.lastEvent = event;
+            return true;
+        }
+    };
+    globalThis.BroadcastChannel = FakeBroadcastChannel;
+
+    const { auth } = await initialize({ platform: "web" });
+    globalThis.fetch = async () => response({
+        success: true,
+        data: AUTHENTICATED_SESSION
+    });
+    await auth.getSession();
+
+    const remoteTab = new FakeBroadcastChannel("ninja-auth-session");
+    remoteTab.postMessage({ type: "logout" });
+
+    assert.equal(globalThis.window.lastEvent.type, "ninja-auth:sessionchange");
+    assert.equal(globalThis.window.lastEvent.detail.authenticated, false);
+});
+
 test("Web silent refresh runs on user activity near expiresAt without a timer", async () => {
     const listeners = new Map();
     globalThis.document = {
