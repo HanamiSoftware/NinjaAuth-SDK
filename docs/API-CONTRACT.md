@@ -125,3 +125,19 @@ For NinjaURL, those Web endpoints are hosted on `api.ninjaurl.io`. The Dashboard
 ## Remaining verification
 
 Mocks and typechecks do not prove browser behavior. Required live checks include popup opener preservation, iOS/Android same-tab navigation and session restoration, CORS preflight and exact-origin credentialed requests, cookie acceptance on the API host, callback bridge messaging, session refresh, and logout.
+
+
+## Platform-specific session lifecycle
+
+The SDK exposes one session-observation API, `getSession()`, while selecting the event source through the configured platform:
+
+| Platform | Lifecycle implementation | Session endpoint |
+|---|---|---|
+| Web | `WebSessionLifecycle`: DOM activity and visible-tab events; Web-only cross-tab logout notification | Consuming application `/v1/session` derived from `redirectUri` |
+| Chrome Extension | `ExtensionSessionLifecycle`: Chrome runtime activity and runtime startup/update events | Ninja Connect `/v1/session` |
+
+Both implementations delegate expiry evaluation and session lookup to the common `NinjaAuth` coordinator. The current refresh window is five minutes before `expiresAt`; concurrent lookups in one SDK runtime are de-duplicated and temporary failures do not automatically clear cached authenticated state.
+
+The SDK does not use timers or polling. It does not implement backend refresh locks or replace the server's concurrency controls. The server selected by the platform remains authoritative for session refresh, expiry and logout.
+
+For Chrome Extension integrations, initialize the SDK in the background service worker and use that runtime as the session authority for extension UI contexts. Runtime startup/update re-observes the server session; runtime messages from extension contexts provide activity signals. The SDK adapter does not use Web `BroadcastChannel` for Extension state propagation: the Extension background integration owns its existing runtime-message notifications.
