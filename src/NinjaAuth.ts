@@ -421,7 +421,11 @@ export class NinjaAuth {
     }
 
     private dispatchSessionChange(session: NinjaSession): void {
-        if (typeof window === "undefined" || typeof CustomEvent === "undefined") return;
+        if (
+            typeof window === "undefined" ||
+            typeof CustomEvent === "undefined" ||
+            typeof window.dispatchEvent !== "function"
+        ) return;
         window.dispatchEvent(new CustomEvent("ninja-auth:sessionchange", { detail: session }));
     }
 
