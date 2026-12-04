@@ -24,6 +24,7 @@ await auth.logout();
 - `init()` is an instance method and can be called once.
 - `login()` returns `Promise<NinjaUser>`.
 - `getSession()` observes the current session; it never starts interactive login.
+- `platform` accepts only `web` or `extension` and defaults to `web`; `environment` accepts only `development` or `production` and defaults to `production`.
 - For Web, `init()` installs event-driven session checks. User interaction (`pointerdown`, `keydown`, `touchstart`, `scroll`) and returning to a visible tab trigger a check only when cached `expiresAt` is within five minutes.
 - The SDK calls the existing `/v1/session` endpoint; the backend decides whether to refresh. The SDK does not implement token refresh, timers, polling, or cross-tab refresh locks.
 - A temporary session-check failure preserves the last known client session; an explicit `401 INVALID_SESSION` changes it to unauthenticated.

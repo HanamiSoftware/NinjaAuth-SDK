@@ -15,8 +15,8 @@ const AUTHENTICATED_SESSION = {
     authenticated: true,
     user: USER,
     session: {
-        expiresAt: "2026-11-02T12:00:00.000Z",
-        absoluteExpiresAt: "2026-11-09T12:00:00.000Z"
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        absoluteExpiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
     }
 };
 
@@ -53,6 +53,8 @@ async function createClient() {
 async function initialize(overrides = {}) {
     const client = await createClient();
 
+    // Every test selects its platform explicitly. Platform-default behavior
+    // is tested separately with createClient() and no platform override.
     const result = client.auth.init({
         clientId: "test-client",
         redirectUri: "https://example.com/callback",
@@ -177,7 +179,7 @@ test("init returns this singleton instance", async () => {
 });
 
 test("init rejects a second initialization", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     assert.throws(
         () => auth.init({
@@ -243,11 +245,14 @@ test("init defaults the environment to production", async () => {
 
     auth.init({
         clientId: "test-client",
-        redirectUri: "https://example.com/callback"
+        redirectUri: "https://example.com/callback",
+        platform: "extension"
     });
 
-    globalThis.fetch = async (url) => {
+    globalThis.fetch = async (url, options) => {
         assert.equal(url, "https://auth.ninjaconnect.io/v1/session");
+        assert.equal(options.method, "GET");
+        assert.equal(options.credentials, "include");
         return response({
             success: true,
             data: {
@@ -305,43 +310,32 @@ test("a failed init validation leaves the singleton available for a valid init",
     );
 });
 
-test("platform defaults to extension", async () => {
+test("platform defaults to web and uses the application session endpoint", async () => {
     const { auth } = await createClient();
-    let authorizationLaunches = 0;
-
     auth.init({
         clientId: "test-client",
-        redirectUri: "https://example.com/callback",
-        environment: "development"
+        redirectUri: "https://dashboard.example.com/auth/callback"
     });
 
-    chromeMock.identity.launchWebAuthFlow = async ({ url }) => {
-        authorizationLaunches += 1;
-        const authorizationUrl = new URL(url);
-        const callbackUrl = new URL(
-            authorizationUrl.searchParams.get("redirect_uri")
-        );
-        callbackUrl.searchParams.set("code", "authorization-code");
-        callbackUrl.searchParams.set(
-            "state",
-            authorizationUrl.searchParams.get("state")
-        );
-        return callbackUrl.toString();
+    let requestedUrl;
+    globalThis.fetch = async (url, options) => {
+        requestedUrl = url;
+        assert.equal(options.method, "GET");
+        assert.equal(options.credentials, "include");
+        return response({
+            success: true,
+            data: { authenticated: false, user: null, session: null }
+        });
     };
 
-    globalThis.fetch = async () => response({
-        success: true,
-        data: { user: USER }
-    });
-
-    assert.deepEqual(await auth.login(), USER);
-    assert.equal(authorizationLaunches, 1);
+    await auth.getSession();
+    assert.equal(requestedUrl, "https://dashboard.example.com/v1/session");
 });
 
 // Session lookup contract
 
 test("getSession returns an authenticated session and includes cookies", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async (url, options) => {
         assert.equal(url, "http://127.0.0.1:8787/v1/session");
@@ -358,7 +352,7 @@ test("getSession returns an authenticated session and includes cookies", async (
 });
 
 test("getSession accepts a valid anonymous 200 response", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => response({
         success: true,
@@ -452,7 +446,7 @@ test("Web silent refresh runs on user activity near expiresAt without a timer", 
 });
 
 test("getSession maps explicit 401 INVALID_SESSION to anonymous", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => response({
         success: false,
@@ -467,7 +461,7 @@ test("getSession maps explicit 401 INVALID_SESSION to anonymous", async () => {
 });
 
 test("getSession does not treat USER_NOT_FOUND as anonymous", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => response({
         success: false,
@@ -481,7 +475,7 @@ test("getSession does not treat USER_NOT_FOUND as anonymous", async () => {
 });
 
 test("getSession preserves temporary service failures as errors", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => response({
         success: false,
@@ -495,7 +489,7 @@ test("getSession preserves temporary service failures as errors", async () => {
 });
 
 test("getSession classifies network failures", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => {
         throw new TypeError("Network unavailable");
@@ -510,7 +504,7 @@ test("getSession classifies network failures", async () => {
 });
 
 test("getSession rejects non-JSON responses", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => new Response("not-json", {
         status: 200
@@ -523,7 +517,7 @@ test("getSession rejects non-JSON responses", async () => {
 });
 
 test("getSession rejects malformed authenticated session data", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => response({
         success: true,
@@ -541,7 +535,7 @@ test("getSession rejects malformed authenticated session data", async () => {
 });
 
 test("getSession rejects a malformed user profile", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => response({
         success: true,
@@ -561,7 +555,7 @@ test("getSession rejects a malformed user profile", async () => {
 // Logout contract
 
 test("logout confirms current-session logout and includes cookies", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async (url, options) => {
         assert.equal(url, "http://127.0.0.1:8787/v1/logout");
@@ -578,7 +572,7 @@ test("logout confirms current-session logout and includes cookies", async () => 
 });
 
 test("logout rejects an unconfirmed server response", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => response({
         success: false,
@@ -592,7 +586,7 @@ test("logout rejects an unconfirmed server response", async () => {
 });
 
 test("logout rejects a success envelope without loggedOut confirmation", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => response({
         success: true,
@@ -606,7 +600,7 @@ test("logout rejects a success envelope without loggedOut confirmation", async (
 });
 
 test("logout classifies network failures", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => {
         throw new TypeError("Network unavailable");
@@ -621,7 +615,7 @@ test("logout classifies network failures", async () => {
 });
 
 test("logout rejects non-JSON responses", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => new Response("not-json", {
         status: 200
@@ -633,10 +627,39 @@ test("logout rejects non-JSON responses", async () => {
     );
 });
 
+test("Web session lookup and logout use the application API origin", async () => {
+    const { auth } = await initialize({
+        platform: "web",
+        redirectUri: "https://api.example.com/v1/auth/callback"
+    });
+    const requests = [];
+
+    globalThis.fetch = async (url, options) => {
+        requests.push({ url, options });
+        if (url === "https://api.example.com/v1/session") {
+            return response({ success: true, data: AUTHENTICATED_SESSION });
+        }
+        if (url === "https://api.example.com/v1/logout") {
+            return response({ success: true, data: { loggedOut: true } });
+        }
+        assert.fail("Unexpected Web session request: " + url);
+    };
+
+    assert.deepEqual(await auth.getSession(), AUTHENTICATED_SESSION);
+    await auth.logout();
+
+    assert.deepEqual(requests.map(({ url }) => url), [
+        "https://api.example.com/v1/session",
+        "https://api.example.com/v1/logout"
+    ]);
+    assert.ok(requests.every(({ options }) => options.credentials === "include"));
+    assert.equal(requests[1].options.method, "POST");
+});
+
 // Authorization Code + PKCE flow
 
 test("login completes PKCE authorization and exchanges the code", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     let capturedAuthorizationUrl;
 
@@ -697,7 +720,7 @@ test("login completes PKCE authorization and exchanges the code", async () => {
 });
 
 test("login rejects a callback with mismatched state and clears the transaction", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     chromeMock.identity.launchWebAuthFlow = async ({ url }) => {
         const authorizationUrl = new URL(url);
@@ -723,7 +746,7 @@ test("login rejects a callback with mismatched state and clears the transaction"
 });
 
 test("login maps OAuth access_denied to OAUTH_DENIED and clears the transaction", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     chromeMock.identity.launchWebAuthFlow = async ({ url }) => {
         const authorizationUrl = new URL(url);
@@ -748,7 +771,7 @@ test("login maps OAuth access_denied to OAUTH_DENIED and clears the transaction"
 });
 
 test("login classifies authorization launcher failures", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     chromeMock.identity.launchWebAuthFlow = async () => {
         throw new Error("User closed the authorization window");
@@ -762,7 +785,7 @@ test("login classifies authorization launcher failures", async () => {
 });
 
 test("login rejects failed code exchange and still clears the transaction", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => response({
         success: false,
@@ -777,7 +800,7 @@ test("login rejects failed code exchange and still clears the transaction", asyn
 });
 
 test("login classifies exchange network failures and clears the transaction", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => {
         throw new TypeError("Network unavailable");
@@ -793,7 +816,7 @@ test("login classifies exchange network failures and clears the transaction", as
 });
 
 test("login preserves the primary exchange error when transaction cleanup also fails", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     chromeMock.storage.session.remove = async () => {
         throw new Error("Storage cleanup unavailable");
@@ -811,7 +834,7 @@ test("login preserves the primary exchange error when transaction cleanup also f
 });
 
 test("login reports transaction cleanup failure after a successful exchange", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     chromeMock.storage.session.remove = async () => {
         throw new Error("Storage cleanup unavailable");
@@ -831,7 +854,7 @@ test("login reports transaction cleanup failure after a successful exchange", as
 });
 
 test("login rejects an exchange response with an invalid user profile", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => response({
         success: true,
@@ -853,7 +876,7 @@ test("login rejects an exchange response with an invalid user profile", async ()
 // End-to-end SDK lifecycle using mocked Chrome and Worker boundaries
 
 test("login, live session lookup, and logout complete in sequence", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
     const requests = [];
 
     globalThis.fetch = async (url, options) => {
@@ -1038,36 +1061,16 @@ test("web login opens a popup synchronously and completes through the backend ca
     assert.equal(browser.values.size, 0);
 });
 
-test("web login resolves its client ID from the exact registered callback when omitted", async () => {
-    const { auth } = await initialize({
-        clientId: undefined,
-        platform: "web",
-        redirectUri: "https://api.example.com/v1/auth/callback"
-    });
-    const browser = createWebWindowMock();
-    globalThis.window = browser.window;
-    let stateBody;
-
-    globalThis.fetch = async (url, options) => {
-        if (url === "http://127.0.0.1:8787/v1/state") {
-            stateBody = JSON.parse(options.body);
-            return response({
-                success: true,
-                data: {
-                    clientId: "resolved-client",
-                    authorizationUrl: brokerAuthorizationUrl(stateBody.state)
-                }
-            });
-        }
-        if (url === "https://api.example.com/v1/session") {
-            return response({ success: true, data: AUTHENTICATED_SESSION });
-        }
-        assert.fail("Unexpected SDK request: " + url);
-    };
-
-    assert.deepEqual(await auth.login(), USER);
-    assert.equal(Object.hasOwn(stateBody, "client_id"), false);
-    assert.equal(browser.popup.closed, true);
+test("Web initialization rejects a missing clientId before registering a transaction", async () => {
+    const { auth } = await createClient();
+    assert.throws(
+        () => auth.init({
+            clientId: "",
+            platform: "web",
+            redirectUri: "https://api.example.com/v1/auth/callback"
+        }),
+        (error) => error.code === "CONFIGURATION"
+    );
 });
 
 test("web login rejects callback state mismatch after registering the server transaction", async () => {

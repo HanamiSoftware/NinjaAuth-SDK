@@ -136,6 +136,13 @@ export class NinjaAuth {
 
     const supportedPlatforms = config.platform ?? "web";
 
+    if (supportedPlatforms !== "web" && supportedPlatforms !== "extension") {
+        throw NinjaAuthErrorException(
+            "CONFIGURATION",
+            "NinjaAuth: platform must be either 'web' or 'extension'."
+        );
+    }
+
     if (!config.clientId) {
         throw NinjaAuthErrorException(
             "CONFIGURATION",
