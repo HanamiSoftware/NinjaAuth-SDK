@@ -23,6 +23,8 @@ const AUTHENTICATED_SESSION = {
 let originalFetch;
 let originalChrome;
 let originalWindow;
+let originalDocument;
+let originalBroadcastChannel;
 let originalNavigatorDescriptor;
 let chromeMock;
 let moduleSequence = 0;
@@ -105,6 +107,8 @@ test.beforeEach(() => {
     originalFetch = globalThis.fetch;
     originalChrome = globalThis.chrome;
     originalWindow = globalThis.window;
+    originalDocument = globalThis.document;
+    originalBroadcastChannel = globalThis.BroadcastChannel;
     originalNavigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator");
     chromeMock = createChromeMock();
     globalThis.chrome = chromeMock;
@@ -124,6 +128,12 @@ test.afterEach(() => {
     } else {
         globalThis.window = originalWindow;
     }
+
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+
+    if (originalBroadcastChannel === undefined) delete globalThis.BroadcastChannel;
+    else globalThis.BroadcastChannel = originalBroadcastChannel;
 
     if (originalNavigatorDescriptor) {
         Object.defineProperty(globalThis, "navigator", originalNavigatorDescriptor);
@@ -364,6 +374,81 @@ test("getSession accepts a valid anonymous 200 response", async () => {
         user: null,
         session: null
     });
+});
+
+test("Web tabs apply a broadcast logout without issuing another logout request", async () => {
+    const channels = [];
+    class FakeBroadcastChannel {
+        constructor(name) { this.name = name; this.listeners = []; channels.push(this); }
+        addEventListener(type, listener) { if (type === "message") this.listeners.push(listener); }
+        postMessage(data) {
+            for (const channel of channels) {
+                if (channel !== this && channel.name === this.name) {
+                    for (const listener of channel.listeners) listener({ data });
+                }
+            }
+        }
+    }
+    globalThis.document = { visibilityState: "visible", addEventListener() {} };
+    globalThis.window = { lastEvent: null, dispatchEvent(event) { this.lastEvent = event; return true; } };
+    globalThis.BroadcastChannel = FakeBroadcastChannel;
+    const { auth } = await initialize({ platform: "web" });
+    let fetchCalls = 0;
+    globalThis.fetch = async () => {
+        fetchCalls += 1;
+        return response({ success: true, data: AUTHENTICATED_SESSION });
+    };
+    await auth.getSession();
+    const remoteTab = new FakeBroadcastChannel("ninja-auth-session");
+    remoteTab.postMessage({ type: "logout" });
+    assert.equal(globalThis.window.lastEvent.type, "ninja-auth:sessionchange");
+    assert.equal(globalThis.window.lastEvent.detail.authenticated, false);
+    assert.equal(fetchCalls, 1);
+});
+
+test("Web silent refresh runs on user activity near expiresAt without a timer", async () => {
+    const listeners = new Map();
+    globalThis.document = {
+        visibilityState: "visible",
+        addEventListener(type, listener) {
+            const registered = listeners.get(type) || [];
+            registered.push(listener);
+            listeners.set(type, registered);
+        },
+        emit(type) {
+            for (const listener of listeners.get(type) || []) listener({ type });
+        }
+    };
+    globalThis.window = { dispatchEvent() { return true; } };
+    globalThis.BroadcastChannel = undefined;
+    const { auth } = await initialize({ platform: "web" });
+    let calls = 0;
+    globalThis.fetch = async () => {
+        calls += 1;
+        const expiresAt = new Date(Date.now() + (calls === 1 ? 60_000 : 60 * 60_000)).toISOString();
+        return response({
+            success: true,
+            data: {
+                authenticated: true,
+                user: USER,
+                session: {
+                    expiresAt,
+                    absoluteExpiresAt: new Date(Date.now() + 30 * 24 * 60 * 60_000).toISOString()
+                }
+            }
+        });
+    };
+    await auth.getSession();
+    assert.equal(calls, 1);
+    for (const eventName of ["pointerdown", "keydown", "touchstart", "scroll", "visibilitychange"]) {
+        assert.ok(listeners.has(eventName));
+    }
+    globalThis.document.emit("pointerdown");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(calls, 2);
+    globalThis.document.emit("keydown");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(calls, 2);
 });
 
 test("getSession maps explicit 401 INVALID_SESSION to anonymous", async () => {
