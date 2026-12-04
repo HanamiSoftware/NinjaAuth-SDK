@@ -43,6 +43,10 @@ export class WebSessionLifecycle implements SessionLifecycle {
         }
     }
 
+    public notifySessionChange(_session: import("../types/types").NinjaSession): void {
+        // NinjaAuth dispatches the Web DOM session-change event itself.
+    }
+
     public notifyLogout(): void {
         this.channel?.postMessage({ type: "logout" });
     }
