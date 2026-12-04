@@ -22,7 +22,7 @@ export class ExtensionSessionLifecycle implements SessionLifecycle {
             typeof message === "object" &&
             message !== null &&
             "type" in message &&
-            (message.type === "LOGIN" || message.type === "LOGOUT")
+            (message.type === "LOGIN" || message.type === "LOGOUT" || message.type === "USER_UPDATED")
         ) {
             return;
         }
@@ -41,6 +41,16 @@ export class ExtensionSessionLifecycle implements SessionLifecycle {
         chrome.runtime.onMessage.addListener(this.onRuntimeMessage);
         chrome.runtime.onStartup.addListener(this.onRuntimeResume);
         chrome.runtime.onInstalled.addListener(this.onRuntimeResume);
+    }
+
+    public notifySessionChange(session: import("../types/types").NinjaSession): void {
+        if (typeof chrome === "undefined" || !chrome.runtime) return;
+        void chrome.runtime.sendMessage({
+            type: "USER_UPDATED",
+            data: session
+        }).catch(() => {
+            // The side panel may be closed; the next restore reads the server state.
+        });
     }
 
     /** The Extension background context is the session authority for its UI clients. */
