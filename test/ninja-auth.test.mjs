@@ -53,12 +53,11 @@ async function createClient() {
 async function initialize(overrides = {}) {
     const client = await createClient();
 
-    // Generic SDK contract tests use the Extension adapter unless a Web
-    // scenario explicitly opts in. Platform-default behavior is tested separately.
+    // Every test selects its platform explicitly. Platform-default behavior
+    // is tested separately with createClient() and no platform override.
     const result = client.auth.init({
         clientId: "test-client",
         redirectUri: "https://example.com/callback",
-        platform: "extension",
         environment: "development",
         ...overrides
     });
@@ -180,7 +179,7 @@ test("init returns this singleton instance", async () => {
 });
 
 test("init rejects a second initialization", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     assert.throws(
         () => auth.init({
@@ -336,7 +335,7 @@ test("platform defaults to web and uses the application session endpoint", async
 // Session lookup contract
 
 test("getSession returns an authenticated session and includes cookies", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async (url, options) => {
         assert.equal(url, "http://127.0.0.1:8787/v1/session");
@@ -353,7 +352,7 @@ test("getSession returns an authenticated session and includes cookies", async (
 });
 
 test("getSession accepts a valid anonymous 200 response", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => response({
         success: true,
@@ -447,7 +446,7 @@ test("Web silent refresh runs on user activity near expiresAt without a timer", 
 });
 
 test("getSession maps explicit 401 INVALID_SESSION to anonymous", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => response({
         success: false,
@@ -462,7 +461,7 @@ test("getSession maps explicit 401 INVALID_SESSION to anonymous", async () => {
 });
 
 test("getSession does not treat USER_NOT_FOUND as anonymous", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => response({
         success: false,
@@ -476,7 +475,7 @@ test("getSession does not treat USER_NOT_FOUND as anonymous", async () => {
 });
 
 test("getSession preserves temporary service failures as errors", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => response({
         success: false,
@@ -490,7 +489,7 @@ test("getSession preserves temporary service failures as errors", async () => {
 });
 
 test("getSession classifies network failures", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => {
         throw new TypeError("Network unavailable");
@@ -505,7 +504,7 @@ test("getSession classifies network failures", async () => {
 });
 
 test("getSession rejects non-JSON responses", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => new Response("not-json", {
         status: 200
@@ -518,7 +517,7 @@ test("getSession rejects non-JSON responses", async () => {
 });
 
 test("getSession rejects malformed authenticated session data", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => response({
         success: true,
@@ -536,7 +535,7 @@ test("getSession rejects malformed authenticated session data", async () => {
 });
 
 test("getSession rejects a malformed user profile", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => response({
         success: true,
@@ -556,7 +555,7 @@ test("getSession rejects a malformed user profile", async () => {
 // Logout contract
 
 test("logout confirms current-session logout and includes cookies", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async (url, options) => {
         assert.equal(url, "http://127.0.0.1:8787/v1/logout");
@@ -573,7 +572,7 @@ test("logout confirms current-session logout and includes cookies", async () => 
 });
 
 test("logout rejects an unconfirmed server response", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => response({
         success: false,
@@ -587,7 +586,7 @@ test("logout rejects an unconfirmed server response", async () => {
 });
 
 test("logout rejects a success envelope without loggedOut confirmation", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => response({
         success: true,
@@ -601,7 +600,7 @@ test("logout rejects a success envelope without loggedOut confirmation", async (
 });
 
 test("logout classifies network failures", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => {
         throw new TypeError("Network unavailable");
@@ -616,7 +615,7 @@ test("logout classifies network failures", async () => {
 });
 
 test("logout rejects non-JSON responses", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => new Response("not-json", {
         status: 200
@@ -660,7 +659,7 @@ test("Web session lookup and logout use the application API origin", async () =>
 // Authorization Code + PKCE flow
 
 test("login completes PKCE authorization and exchanges the code", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     let capturedAuthorizationUrl;
 
@@ -721,7 +720,7 @@ test("login completes PKCE authorization and exchanges the code", async () => {
 });
 
 test("login rejects a callback with mismatched state and clears the transaction", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     chromeMock.identity.launchWebAuthFlow = async ({ url }) => {
         const authorizationUrl = new URL(url);
@@ -747,7 +746,7 @@ test("login rejects a callback with mismatched state and clears the transaction"
 });
 
 test("login maps OAuth access_denied to OAUTH_DENIED and clears the transaction", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     chromeMock.identity.launchWebAuthFlow = async ({ url }) => {
         const authorizationUrl = new URL(url);
@@ -772,7 +771,7 @@ test("login maps OAuth access_denied to OAUTH_DENIED and clears the transaction"
 });
 
 test("login classifies authorization launcher failures", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     chromeMock.identity.launchWebAuthFlow = async () => {
         throw new Error("User closed the authorization window");
@@ -786,7 +785,7 @@ test("login classifies authorization launcher failures", async () => {
 });
 
 test("login rejects failed code exchange and still clears the transaction", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => response({
         success: false,
@@ -801,7 +800,7 @@ test("login rejects failed code exchange and still clears the transaction", asyn
 });
 
 test("login classifies exchange network failures and clears the transaction", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => {
         throw new TypeError("Network unavailable");
@@ -817,7 +816,7 @@ test("login classifies exchange network failures and clears the transaction", as
 });
 
 test("login preserves the primary exchange error when transaction cleanup also fails", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     chromeMock.storage.session.remove = async () => {
         throw new Error("Storage cleanup unavailable");
@@ -835,7 +834,7 @@ test("login preserves the primary exchange error when transaction cleanup also f
 });
 
 test("login reports transaction cleanup failure after a successful exchange", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     chromeMock.storage.session.remove = async () => {
         throw new Error("Storage cleanup unavailable");
@@ -855,7 +854,7 @@ test("login reports transaction cleanup failure after a successful exchange", as
 });
 
 test("login rejects an exchange response with an invalid user profile", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
 
     globalThis.fetch = async () => response({
         success: true,
@@ -877,7 +876,7 @@ test("login rejects an exchange response with an invalid user profile", async ()
 // End-to-end SDK lifecycle using mocked Chrome and Worker boundaries
 
 test("login, live session lookup, and logout complete in sequence", async () => {
-    const { auth } = await initialize();
+    const { auth } = await initialize({ platform: "extension" });
     const requests = [];
 
     globalThis.fetch = async (url, options) => {
