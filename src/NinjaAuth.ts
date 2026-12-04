@@ -401,6 +401,7 @@ export class NinjaAuth {
             document.addEventListener("pointerdown", checkSession, { passive: true });
             document.addEventListener("keydown", checkSession, { passive: true });
             document.addEventListener("touchstart", checkSession, { passive: true });
+            document.addEventListener("scroll", checkSession, { passive: true });
             document.addEventListener("visibilitychange", () => {
                 if (document.visibilityState === "visible") {
                     checkSession();
