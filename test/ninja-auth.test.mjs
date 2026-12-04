@@ -411,10 +411,14 @@ test("Web tabs apply a broadcast logout without issuing another logout request",
     globalThis.BroadcastChannel = FakeBroadcastChannel;
 
     const { auth } = await initialize({ platform: "web" });
-    globalThis.fetch = async () => response({
-        success: true,
-        data: AUTHENTICATED_SESSION
-    });
+    let fetchCalls = 0;
+    globalThis.fetch = async () => {
+        fetchCalls += 1;
+        return response({
+            success: true,
+            data: AUTHENTICATED_SESSION
+        });
+    };
     await auth.getSession();
 
     const remoteTab = new FakeBroadcastChannel("ninja-auth-session");
@@ -422,6 +426,7 @@ test("Web tabs apply a broadcast logout without issuing another logout request",
 
     assert.equal(globalThis.window.lastEvent.type, "ninja-auth:sessionchange");
     assert.equal(globalThis.window.lastEvent.detail.authenticated, false);
+    assert.equal(fetchCalls, 1);
 });
 
 test("Web silent refresh runs on user activity near expiresAt without a timer", async () => {
@@ -469,6 +474,7 @@ test("Web silent refresh runs on user activity near expiresAt without a timer", 
     assert.ok(listeners.has("pointerdown"));
     assert.ok(listeners.has("keydown"));
     assert.ok(listeners.has("touchstart"));
+    assert.ok(listeners.has("scroll"));
     assert.ok(listeners.has("visibilitychange"));
 
     globalThis.document.emit("pointerdown");
