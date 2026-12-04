@@ -8,7 +8,9 @@ File: test/ninja-auth.test.mjs
 Runner: Node.js built-in test runner.
 
 Coverage includes:
-- public constructor/singleton and one-shot initialization;\n- explicit platform/environment validation and verified defaults (`web`, `production`);\n- tests declare their intended platform: generic Extension adapter tests opt in explicitly, while Web scenarios use `platform: "web"`;
+- public constructor/singleton and one-shot initialization;
+- explicit platform/environment validation and verified defaults (`web`, `production`);
+- tests declare their intended platform: generic Extension adapter tests opt in explicitly, while Web scenarios use `platform: "web"`;
 - Chrome Extension PKCE, state validation, exchange response validation, and cleanup;
 - Web desktop popup opened synchronously before asynchronous work;
 - Web mobile same-tab redirect to the broker-provided authorization URL, without opening a popup;
@@ -25,6 +27,9 @@ Coverage includes:
 - a successful refresh moves `expiresAt` outside the window and prevents repeated session requests on subsequent activity;
 - cross-tab logout notification updates local session state without a second server logout request;
 - malformed responses, network failures, and operational errors remain errors.
+
+
+The `initialize()` test helper does not choose a platform. Every caller must pass `platform: "web"` or `platform: "extension"`. The SDK default is tested separately with no platform override and must remain `web`. A missing `clientId` is invalid; there is no supported client-ID discovery path in `init()`.
 
 Required commands on the exact branch commit:
 
