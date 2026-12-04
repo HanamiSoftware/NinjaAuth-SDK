@@ -1,8 +1,8 @@
 # NinjaAuth — Roadmap and implementation status
 
-**Last reviewed:** 13 November 2026  
+**Last reviewed:** 4 December 2026  
 **Repository:** `HanamiSoftware/NinjaAuth-SDK`  
-**Branch for this documentation revision:** `feature/auth-mobile-redirect-flow`  
+**Branch for this documentation revision:** `docs/doc-align-2026-12-04` (based on `dev`; source baseline `a38c34396c26f41fdf2579d557fca9f9f83f3a6b`)  
 **Package/source version recorded in repository:** `0.1.0`  
 **Release status:** not declared release-ready
 
@@ -20,12 +20,12 @@ The package remains pre-release. No public release or tag is asserted by this do
 
 ## 2. Public API and implementation
 
-The public entry point exports:
+The public entry point (`src/index.ts`) exports:
 - `NinjaAuth`;
 - `completeWebAuthCallback`;
 - types `NinjaAuthConfig`, `NinjaUser`, and `NinjaSession`.
 
-The constructor enforces a singleton within one JavaScript runtime. `init()` is an instance method and can be called once.
+The constructor enforces a singleton within one JavaScript runtime. `init()` is an instance method and can be called once. The current source requires `clientId` and `redirectUri`; `platform` defaults to `web` and `environment` defaults to `production`.
 
 ### Implemented source behavior
 
@@ -100,3 +100,10 @@ Future capabilities are not prerequisites for the current NinjaURL documentation
 - [Ninja Platform Data](https://github.com/HanamiSoftware/Ninja-Platform-Data)
 
 The identity broker is an external dependency to this SDK repository. This roadmap does not authorize changes to the Ninja Connect repository, its configuration, migrations, secrets or deployment.
+
+
+## 7. Cross-repository pinning note — 4 December 2026
+
+The current Dashboard `dev` source imports NinjaAuth from the pinned SDK commit `d2442e0021f43ffe3a94486c9aa7ee3d927514ba`, not from a moving branch URL. The SDK `dev` source baseline reviewed for this alignment is `a38c34396c26f41fdf2579d557fca9f9f83f3a6b`. Keep the Dashboard pin reproducible and update it only through a deliberate integration change with the associated browser test matrix.
+
+The public config property is `clientId`; `src/NinjaAuth.ts` serializes it as `client_id` for `POST /v1/state`. These names are intentionally different layers of the contract.
