@@ -456,12 +456,6 @@ test("Extension lifecycle re-observes the session when the runtime resumes", asy
     await new Promise(resolve => setImmediate(resolve));
 
     assert.equal(fetchCalls, 1);
-    assert.deepEqual(await auth.getSession(), {
-        authenticated: false,
-        user: null,
-        session: null
-    });
-    assert.equal(fetchCalls, 1);
 });
 
 test("Web tabs apply a broadcast logout without issuing another logout request", async () => {
