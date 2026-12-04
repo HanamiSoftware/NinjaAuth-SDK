@@ -18,6 +18,9 @@ Coverage includes:
 - popup blocked/closed and provider cancellation/error paths;
 - callback bridge sends only state and outcome; authorization code, verifier, tokens, and cookie are never posted;
 - session observation and logout contracts for both platform endpoint families;
+- Web silent refresh is triggered by user activity and tab visibility only when `expiresAt` is within the five-minute window, without timers or polling;
+- a successful refresh moves `expiresAt` outside the window and prevents repeated session requests on subsequent activity;
+- cross-tab logout notification updates local session state without a second server logout request;
 - malformed responses, network failures, and operational errors remain errors.
 
 Required commands on the exact branch commit:
